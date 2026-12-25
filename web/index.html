@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="color-scheme" content="light">
+  <title>Kairos</title>
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <!-- 首次进入 / 权限不足时显示 -->
+  <section class="gate" id="permissionGate" hidden>
+    <div class="gate-inner">
+      <div class="gate-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="3" width="14" height="14" rx="3.2"/>
+          <path d="M17 21H6a3 3 0 0 1-3-3V7"/>
+          <path d="m8.5 12.6 2.2 2.2 4.5-4.7"/>
+        </svg>
+      </div>
+      <p class="eyebrow">KAIROS</p>
+      <h1 id="gateTitle">允许访问照片</h1>
+      <p class="gate-text" id="gateText"></p>
+      <button class="btn primary big" id="gateAllow" type="button">允许访问全部照片</button>
+      <button class="btn ghost" id="gateSettings" type="button">打开系统设置</button>
+      <p class="tiny">照片只在本机处理，不会上传到任何服务器。</p>
+    </div>
+  </section>
+
+  <div class="app" id="app" hidden>
+    <!-- ============================================================
+         整理（主功能）
+         ============================================================ -->
+    <section class="view view-organize" id="view-organize" aria-label="整理">
+      <div class="organize-empty" id="organizeEmpty" hidden>
+        <div class="empty-art" aria-hidden="true">
+          <span class="empty-card empty-card-back"></span>
+          <span class="empty-card empty-card-mid"></span>
+          <span class="empty-card empty-card-front">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 16.5 9 11l4 3.8 2.6-2.4L20 16.5"/>
+              <circle cx="8" cy="7.5" r="1.6"/>
+            </svg>
+          </span>
+        </div>
+        <p class="eyebrow">KAIROS</p>
+        <h1>整理照片</h1>
+        <p class="empty-text">选一个范围，一张一张把照片放进相册。<br>点相册移动 · 下一张跳过 · 上一张撤销。</p>
+        <button class="btn primary big" id="emptyStartBtn" type="button">去选择范围</button>
+      </div>
+
+      <div class="organize-main" id="organizeMain" hidden>
+        <div class="panel-head">
+          <div class="panel-head-copy">
+            <div class="panel-title-row">
+              <h2>放到相册</h2>
+              <button class="album-settings-btn" id="albumSettingsBtn" type="button">相册设置</button>
+            </div>
+            <p id="panelHint">点一下，照片就移进这个相册并继续</p>
+          </div>
+          <span class="remaining" id="remainingText"></span>
+        </div>
+
+        <section class="stage" id="stage" aria-label="当前照片和前后照片">
+          <div class="stage-backdrop" id="stageBackdrop"></div>
+          <div class="stage-scrim"></div>
+          <div class="stage-top">
+            <button class="stage-progress" id="jumpBtn" type="button" aria-label="跳到指定张数">
+              <span id="progressText"></span>
+              <span class="stage-progress-hint" aria-hidden="true">跳转</span>
+            </button>
+            <button class="stage-more" id="moreBtn" type="button" aria-label="更多操作">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="carousel" id="carousel">
+            <button class="carousel-card side left" id="prevCard" type="button" aria-label="上一张，撤销上一步">
+              <span class="card-ghost">撤销</span>
+              <img id="prevImg" alt="" draggable="false">
+              <span class="carousel-badge" id="prevBadge" hidden aria-hidden="true">
+                <svg class="badge-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m5.5 12.5 4.2 4.2 8.8-9"/>
+                </svg>
+                <svg class="badge-dots" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/>
+                </svg>
+              </span>
+            </button>
+            <div class="carousel-card center" id="currentCard">
+              <img id="currentImg" alt="" draggable="false">
+            </div>
+            <button class="carousel-card side right" id="nextCard" type="button" aria-label="下一张，跳过本张">
+              <span class="card-ghost">跳过</span>
+              <img id="nextImg" alt="" draggable="false">
+            </button>
+          </div>
+
+          <div class="carousel-labels">
+            <button class="carousel-label" id="prevLabel" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 7 4 12l5 5"/><path d="M4 12h9.5a6 6 0 0 1 6 6"/>
+              </svg>
+              <span>上一张</span>
+            </button>
+            <span class="carousel-label center-label">本张</span>
+            <button class="carousel-label" id="nextLabel" type="button">
+              <span>下一张</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 6 6 6-6 6"/>
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <section class="album-panel" aria-label="选择目标相册">
+          <div class="album-grid" id="albumGrid"></div>
+        </section>
+      </div>
+
+      <div class="organize-complete" id="organizeComplete" hidden>
+        <div class="complete-inner">
+          <div class="check-circle" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 12.5 4.2 4.2L19 7"/>
+            </svg>
+          </div>
+          <p class="eyebrow">KAIROS</p>
+          <h1>整理完成</h1>
+          <p class="complete-sub" id="completeSub"></p>
+          <div class="stats" aria-label="整理结果">
+            <div class="stat"><strong id="statMoved">0</strong><span>已移动</span></div>
+            <div class="stat"><strong id="statSkipped">0</strong><span>跳过</span></div>
+            <div class="stat"><strong id="statDeleted">0</strong><span>已删除</span></div>
+          </div>
+          <button class="btn primary big" id="redoBtn" type="button" hidden></button>
+          <button class="btn big" id="finishBtn" type="button">完成</button>
+          <button class="btn text" id="undoFinishBtn" type="button">撤销最后一步</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         开始：选择范围
+         ============================================================ -->
+    <section class="view view-start" id="view-start" aria-label="开始" hidden>
+      <header class="page-head">
+        <p class="eyebrow">KAIROS</p>
+        <h1>开始</h1>
+        <p class="page-sub">选择这次要整理的照片范围。</p>
+      </header>
+
+      <div class="session-banner" id="sessionBanner" hidden>
+        <div>
+          <p class="banner-title" id="bannerTitle"></p>
+          <p class="banner-sub" id="bannerSub"></p>
+        </div>
+        <button class="btn small" id="resumeBtn" type="button">继续整理</button>
+      </div>
+
+      <div class="card scope-card">
+        <div class="segment" id="modeSegment" role="tablist" aria-label="选择范围的方式">
+          <button class="segment-btn" type="button" role="tab" data-mode="time">按时间</button>
+          <button class="segment-btn" type="button" role="tab" data-mode="size">按大小</button>
+          <button class="segment-btn" type="button" role="tab" data-mode="album">按相册</button>
+        </div>
+        <div class="scope-options" id="scopeOptions"></div>
+      </div>
+
+      <div class="overview-card">
+        <div>
+          <p class="overview-label">本次范围</p>
+          <p class="overview-count" id="scopeCount">—</p>
+        </div>
+        <div class="overview-side">
+          <p class="overview-size" id="scopeSize">—</p>
+          <p class="overview-hint" id="scopeHint"></p>
+        </div>
+      </div>
+
+      <button class="btn primary big start-btn" id="startBtn" type="button">开始整理</button>
+      <p class="hint center">开始前，Android 会让你确认一次允许修改本次范围的照片。</p>
+    </section>
+
+    <!-- ============================================================
+         设置
+         ============================================================ -->
+    <section class="view view-settings" id="view-settings" aria-label="设置" hidden>
+      <header class="page-head">
+        <p class="eyebrow">KAIROS</p>
+        <h1>设置</h1>
+      </header>
+
+      <section class="card settings-card">
+        <div class="status-row">
+          <div>
+            <p class="label">照片访问权限</p>
+            <p class="value" id="settingsPerm">检查中…</p>
+          </div>
+          <div class="dot" id="settingsDot"></div>
+        </div>
+        <p class="hint" id="settingsPermHint"></p>
+        <div class="button-row">
+          <button class="btn small primary" id="settingsPermBtn" type="button">申请全部照片访问</button>
+          <button class="btn small" id="settingsOpenBtn" type="button">打开系统设置</button>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <h2 class="group-title">偏好</h2>
+        <div class="card grouped">
+          <div class="row">
+            <span>记住上次范围</span>
+            <label class="switch" aria-label="记住上次范围">
+              <input type="checkbox" id="rememberScope">
+              <span class="switch-track"><span class="switch-knob"></span></span>
+            </label>
+          </div>
+          <div class="row static">
+            <span>新建相册位置</span>
+            <span class="row-value">Pictures</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <h2 class="group-title">使用提示</h2>
+        <div class="card grouped tips">
+          <div class="tip"><span class="tip-num">1</span><p>点一个相册：本张照片移进那个相册，并自动翻到下一张。</p></div>
+          <div class="tip"><span class="tip-num">2</span><p>「上一张」不只是返回：它会撤销上一步，把照片移回原相册，或回到刚才跳过的照片。</p></div>
+          <div class="tip"><span class="tip-num">3</span><p>「下一张」是跳过，照片留在原相册不动。</p></div>
+          <div class="tip"><span class="tip-num">4</span><p>点整理页右上角的「…」可以删除当前照片；系统会再确认一次。</p></div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <h2 class="group-title">关于</h2>
+        <div class="card grouped">
+          <div class="row static">
+            <span>版本</span>
+            <span class="row-value" id="versionText">—</span>
+          </div>
+          <div class="row static">
+            <span>设备</span>
+            <span class="row-value" id="deviceText">—</span>
+          </div>
+          <p class="privacy">所有照片只在本机处理，不上传、不联网。删除照片会先经过系统确认。</p>
+        </div>
+      </section>
+    </section>
+
+    <nav class="tabbar" id="tabbar" aria-label="主导航">
+      <button class="tab" type="button" data-tab="organize">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="7" y="3" width="14" height="14" rx="3.2"/>
+          <path d="M17 21H6a3 3 0 0 1-3-3V7"/>
+        </svg>
+        <span>整理</span>
+      </button>
+      <button class="tab tab-start" type="button" data-tab="start">
+        <span class="start-orb" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </span>
+        <span>开始</span>
+      </button>
+      <button class="tab" type="button" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h9M18 7h2M4 17h2M11 17h9"/>
+          <circle cx="15.5" cy="7" r="2.4"/>
+          <circle cx="8.5" cy="17" r="2.4"/>
+        </svg>
+        <span>设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 底部弹层：新建相册、删除确认、来源相册选择等 -->
+  <div class="sheet-layer" id="sheetLayer" hidden>
+    <div class="sheet-backdrop" id="sheetBackdrop"></div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div>
+  </div>
+
+  <div class="original-viewer" id="originalViewer" hidden role="dialog" aria-modal="true" aria-label="查看原图">
+    <div class="original-stage" id="originalStage">
+      <img class="original-image" id="originalImage" alt="原图" draggable="false">
+      <div class="original-loading" id="originalLoading"><span class="spinner" aria-hidden="true"></span><span>正在加载原图…</span></div>
+    </div>
+    <button class="original-close" id="originalClose" type="button" aria-label="关闭原图">×</button>
+    <div class="original-tip">双指缩放 · 拖动查看</div>
+  </div>
+
+  <div class="busy-overlay" id="busyOverlay" hidden>
+    <div class="busy-card"><span class="spinner" aria-hidden="true"></span><span id="busyText">请稍候…</span></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="./js/app.js"></script>
+</body>
+</html>
