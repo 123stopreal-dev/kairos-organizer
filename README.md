@@ -1,8 +1,8 @@
 # Kairos · 照片整理器
 
-一个 Android 本地照片整理工具：先选范围，再一张张把照片**真正移动**到目标相册。不联网、不上传，所有数据留在手机。
+<img src="docs/icon-preview.png" width="96" alt="Kairos 图标">
 
-![整理页](docs/screenshots/organize.png)
+一个 Android 本地照片整理工具：先选范围，再一张张把照片**真正移动**到目标相册。不联网、不上传，所有数据留在手机。
 
 ## 功能
 
