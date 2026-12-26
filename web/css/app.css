@@ -775,6 +775,42 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
 .stat span { font-size: 11px; color: var(--muted); font-weight: 550; }
 .complete-inner .btn { width: 100%; margin-top: 10px; }
 
+.complete-sync-tip {
+  width: 100%;
+  margin-top: 16px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: #EAF3FF;
+  color: #1F3A5F;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.complete-sync-tip strong { display: block; margin-bottom: 4px; color: #0B4A8F; font-size: 13.5px; }
+.complete-sync-tip p { margin: 0; }
+.sync-help-link {
+  display: inline-block;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.sync-steps {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+.sync-steps p { margin: 0 0 8px; }
+.sync-steps p:last-child { margin-bottom: 0; }
+
 /* ==========================================================================
    开始页
    ========================================================================== */

@@ -20,7 +20,8 @@
     settings: 'kairos.org.settings.v1',
     session: 'kairos.org.session.v1',
     albumOrder: 'kairos.org.albumOrder.v1',
-    albumMeta: 'kairos.org.albumMeta.v1'
+    albumMeta: 'kairos.org.albumMeta.v1',
+    syncTipSeen: 'kairos.org.syncTipSeen.v1'
   };
   const GITHUB = {
     user: '123stopreal-dev',
@@ -531,6 +532,8 @@
     setTab('organize');
     if (app.session && app.session.index < app.session.queue.length) {
       setTimeout(() => { maybeEnsureConsent(); }, 100);
+    } else {
+      setTimeout(maybeShowFirstRunSyncTip, 450);
     }
     scheduleAutoUpdateCheck();
   }
@@ -821,6 +824,42 @@
       </div>
     `, 'license');
     $('licenseClose').addEventListener('click', () => { closeSheet(); });
+  }
+
+  function syncAlbumRoot() {
+    return (app.status && app.status.albumRoot) || 'Pictures';
+  }
+
+  function openSyncHelpSheet(isFirstRun) {
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <h2 class="sheet-title" id="sheetTitle">${isFirstRun ? '首次使用提示：系统相册同步' : '系统相册不显示怎么办'}</h2>
+      <p class="sheet-text">Kairos 会把照片移动到相册的真实文件夹里。新建相册位置：<strong>${escapeHtml(syncAlbumRoot())}</strong>（不同品牌手机可能不同）。</p>
+      <p class="sheet-text">部分手机的系统相册（尤其是小米相册）不会立刻刷新，刚整理好的照片或新建的相册可能暂时看不到。</p>
+      <div class="sync-steps">
+        <p><strong>强制系统相册重新扫描文件夹：</strong></p>
+        <p>1. 打开系统设置 → 应用管理 → 找到“相册/图库” → 存储 → 清除数据或清除缓存。</p>
+        <p>2. 如果仍不显示，卸载系统相册的更新后重新安装/更新，或重启手机再打开相册。</p>
+      </div>
+      <p class="sheet-text">清除相册数据只会重置相册应用的设置，不会删除照片。照片仍在手机里。</p>
+      <div class="sheet-actions">
+        <button class="btn primary" id="syncHelpClose" type="button">知道了</button>
+      </div>
+    `, 'sync-tip', isFirstRun ? markSyncTipSeen : null);
+    $('syncHelpClose').addEventListener('click', () => { closeSheet(); });
+  }
+
+  function markSyncTipSeen() {
+    try { localStorage.setItem(KEYS.syncTipSeen, '1'); } catch (e) { /* 忽略 */ }
+  }
+
+  function maybeShowFirstRunSyncTip() {
+    try {
+      if (localStorage.getItem(KEYS.syncTipSeen) === '1') return;
+    } catch (e) { /* 忽略 */ }
+    if (app.session) return;
+    if (!$('sheetLayer').hidden) return;
+    openSyncHelpSheet(true);
   }
 
   function openSupportSheet() {
@@ -1899,7 +1938,7 @@
     openSheet(`
       <div class="sheet-grabber"></div>
       <h2 class="sheet-title" id="sheetTitle">新建相册</h2>
-      <p class="sheet-text">照片会移进这个新相册，位置：${escapeHtml((app.status && app.status.albumRoot) || 'Pictures')}。相册创建后，以后也可以继续往里面整理。</p>
+      <p class="sheet-text">照片会移进这个新相册，位置：${escapeHtml((app.status && app.status.albumRoot) || 'Pictures')}。相册创建后，以后也可以继续往里面整理。整理后若系统相册没显示，请按完成页提示强制系统相册重新扫描文件夹。</p>
       <input class="field" id="newAlbumInput" type="text" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如：旅行">
       <p class="field-error" id="newAlbumError"></p>
       <div class="sheet-actions">
@@ -2869,6 +2908,8 @@
     $('settingsPermBtn').addEventListener('click', requestFullAccess);
     $('settingsOpenBtn').addEventListener('click', () => { if (native) native.openAppSettings(); });
     $('updateSupportBtn').addEventListener('click', () => { openSupportSheet(); });
+    $('completeSyncHelp').addEventListener('click', () => { openSyncHelpSheet(false); });
+    $('settingsSyncHelp').addEventListener('click', () => { openSyncHelpSheet(false); });
     $('rememberScope').addEventListener('change', (event) => {
       app.settings.rememberScope = !!event.target.checked;
       saveSettings();
