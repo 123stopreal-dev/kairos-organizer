@@ -549,6 +549,9 @@ public class MainActivity extends Activity {
         o.put("name", a.name);
         o.put("count", a.count);
         o.put("cover", thumbUrl(a.coverId, 320));
+        // Android 11+ 只允许把图片移到 DCIM / Pictures 下的相册；
+        // 前端只把这些相册列为“放到相册”的目标，避免用户点了之后才报错。
+        o.put("movable", isAllowedImageAlbumPath(a.id));
         return o;
     }
 
@@ -627,10 +630,17 @@ public class MainActivity extends Activity {
         return uri;
     }
 
+    /**
+     * 占位图始终保持 pending，系统相册查询不到。
+     * 小米相册需要这个“删除”事件来刷新相册，所以只对小米系真正删除；
+     * 荣耀等系统会把 App 删除图片当成风险行为拦截并弹通知，这里只丢弃引用，
+     * pending 项会由系统在过期后自动清理。
+     */
     private void cleanupPlaceholder(PendingOp op) {
         if (op == null || op.placeholderUri == null) return;
         Uri uri = op.placeholderUri;
         op.placeholderUri = null;
+        if (!isXiaomiFamily()) return;
         try {
             resolver.delete(uri, null, null);
         } catch (Exception e) {
@@ -746,11 +756,14 @@ public class MainActivity extends Activity {
             }
             if (bestSeg != null) return "Pictures/Gallery/" + bestSeg + "/";
         }
-        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
-        if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco")) {
-            return "Pictures/Gallery/owner/";
-        }
+        if (isXiaomiFamily()) return "Pictures/Gallery/owner/";
         return "Pictures/";
+    }
+
+    /** 小米/Redmi/POCO 相册的刷新和“我的相册”目录规则与其它品牌不同。 */
+    private static boolean isXiaomiFamily() {
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        return manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco");
     }
 
     private String newAlbumRoot() {
@@ -869,6 +882,9 @@ public class MainActivity extends Activity {
      * 借这个删除事件让系统相册重新读取 MediaStore；临时图不会留在相册里。
      */
     private void nudgeGalleryRefresh(String albumPath) {
+        // 只有小米相册确认是“等删除事件才刷新”的逻辑；其它品牌直接把照片
+        // RELATIVE_PATH 更新后就会刷新，不需要这个删除动作，也避免被荣耀安全当成删图拦截。
+        if (!isXiaomiFamily()) return;
         Uri uri = null;
         try {
             ContentValues values = new ContentValues();

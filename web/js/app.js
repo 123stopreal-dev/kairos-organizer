@@ -601,7 +601,14 @@
     if (app.permission !== 'full') return false;
     try {
       const res = readSync('listAlbums');
-      app.albums = (res.albums || []).map((a) => ({ id: a.id, name: a.name || folderName(a.id), count: Number(a.count) || 0, cover: a.cover || '' }));
+      app.albums = (res.albums || []).map((a) => ({
+        id: a.id,
+        name: a.name || folderName(a.id),
+        count: Number(a.count) || 0,
+        cover: a.cover || '',
+        // 老版本桥没有 movable 字段；只有明确为 false 时才隐藏。
+        movable: a.movable !== false
+      }));
       applyAlbumOrder();
       app.albumsLoaded = true;
       const valid = new Set(app.albums.map((a) => a.id));
@@ -695,7 +702,7 @@
     }
     let to = albumById(toPath);
     if (!to) {
-      to = { id: toPath, name: toName || folderName(toPath), count: 0, cover: coverThumb || photo.thumb || '' };
+      to = { id: toPath, name: toName || folderName(toPath), count: 0, cover: coverThumb || photo.thumb || '', movable: true };
       app.albums.push(to);
       changed = true;
     }
@@ -1563,7 +1570,15 @@
     newTile.addEventListener('click', openNewAlbumSheet);
     grid.append(newTile);
 
+    // 安卓只允许把图片移进 DCIM / Pictures 下的相册。其它自定义文件夹里的相册
+    // （如某些 App 的 Tencent/、Download/ 目录）虽然能读，但不能作为移动目标，
+    // 这里直接隐藏，避免用户点了才收到“只能移动到 DCIM 或 Pictures”的报错。
+    let hiddenTargets = 0;
     for (const album of app.albums) {
+      if (album.movable === false) {
+        hiddenTargets += 1;
+        continue;
+      }
       const displayName = albumDisplayName(album);
       const customCoverId = albumCustomCoverId(album);
       const coverSrc = albumDisplayCover(album);
@@ -1596,6 +1611,13 @@
       tile.addEventListener('click', () => { moveCurrentTo(album); });
       grid.append(tile);
       app.albumTiles.set(album.id, { tile, badge, name });
+    }
+    const note = $('albumTargetNote');
+    if (note) {
+      note.hidden = hiddenTargets === 0;
+      note.textContent = hiddenTargets
+        ? `另有 ${hiddenTargets} 个相册在 DCIM / Pictures 以外，安卓不允许把照片移进去，已隐藏。`
+        : '';
     }
     syncAlbumGrid();
     void currentPath;
