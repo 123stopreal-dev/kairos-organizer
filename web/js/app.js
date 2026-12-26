@@ -838,8 +838,8 @@
       <p class="sheet-text">部分手机的系统相册（尤其是小米相册）不会立刻刷新，刚整理好的照片或新建的相册可能暂时看不到。</p>
       <div class="sync-steps">
         <p><strong>强制系统相册重新扫描文件夹：</strong></p>
-        <p>1. 打开系统设置 → 应用管理 → 找到“相册/图库” → 存储 → 清除数据或清除缓存。</p>
-        <p>2. 如果仍不显示，卸载系统相册的更新后重新安装/更新，或重启手机再打开相册。</p>
+        <p>1. 打开系统设置 → 应用管理 → 找到“相册/图库” → 存储 → 清除全部数据（或先试清除缓存）。</p>
+        <p>2. 如果仍不显示，卸载系统相册的更新后重新安装/更新，重新安装 app 后再清除全部数据；或重启手机再打开相册。</p>
       </div>
       <p class="sheet-text">清除相册数据只会重置相册应用的设置，不会删除照片。照片仍在手机里。</p>
       <div class="sheet-actions">
@@ -870,7 +870,8 @@
     openSheet(`
       <div class="sheet-grabber"></div>
       <h2 class="sheet-title" id="sheetTitle">新建相册位置</h2>
-      <p class="sheet-text">以后新建的相册会创建在这个文件夹下。填写手机内部存储里的相对路径，例如 <strong>Pictures/Gallery/owner</strong> 或 <strong>Pictures</strong>；留空保存或点「恢复自动」会按机型自动识别。</p>
+      <p class="sheet-text">以后新建的相册会创建在这个文件夹下。填写手机内部存储里的相对路径，例如 <strong>Pictures/Gallery/owner</strong> 或 <strong>Pictures</strong>；图片相册只能放在 <strong>DCIM</strong> 或 <strong>Pictures</strong> 下。留空保存或点「恢复自动」会按机型自动识别。</p>
+      <p class="sheet-text">OPPO / 一加文件管理里显示的“手机存储”在这里填 <strong>Pictures</strong> 或 <strong>DCIM</strong>，不要填 MyFiles / 手机存储。</p>
       <label class="album-edit-label" for="albumRootInput">自定义路径</label>
       <input class="field" id="albumRootInput" type="text" value="${escapeHtml(custom || current)}" placeholder="例如 Pictures/Gallery/owner" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p class="field-error" id="albumRootError"></p>

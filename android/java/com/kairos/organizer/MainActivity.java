@@ -671,13 +671,30 @@ public class MainActivity extends Activity {
      * 注意：小米相册的 owner 目录由小米相册自己的数据库管理，第三方 App 直接写入后
      * 系统相册可能不会立刻显示；Kairos 会提示用户强制系统相册重新扫描文件夹。
      */
+    /**
+     * Android 11+ 的 MediaStore 对图片只允许放在 DCIM 或 Pictures 这两个顶级目录下
+     * （真机错误：allowed directories are [DCIM, Pictures]）。这里同时用于新建相册根目录
+     * 和已有相册目标路径的校验，避免 OPPO/一加等机型出现英文的 “Primary directory … not allowed”。
+     */
+    private static boolean isAllowedImageAlbumPath(String path) {
+        if (TextUtils.isEmpty(path)) return false;
+        int slash = path.indexOf('/');
+        if (slash <= 0) return false;
+        String top = path.substring(0, slash);
+        return "Pictures".equalsIgnoreCase(top) || "DCIM".equalsIgnoreCase(top);
+    }
+
     private String savedAlbumRoot() {
         try {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             String v = prefs.getString(PREF_ALBUM_ROOT, "");
             if (TextUtils.isEmpty(v)) return "";
             String normalized = normalizeAlbumRoot(v);
-            if (normalized.isEmpty() || !isValidRelativePath(normalized)) return "";
+            if (normalized.isEmpty() || !isValidRelativePath(normalized) || !isAllowedImageAlbumPath(normalized)) {
+                // 旧版本可能保存过 MyFiles/ 等不被系统允许的路径；直接丢掉，回退到自动识别
+                prefs.edit().remove(PREF_ALBUM_ROOT).apply();
+                return "";
+            }
             return normalized;
         } catch (Exception e) {
             return "";
@@ -690,10 +707,13 @@ public class MainActivity extends Activity {
         if (r.isEmpty()) return "";
         String lower = r.toLowerCase(Locale.ROOT);
         // 允许用户直接粘贴内部存储绝对路径
-        for (String prefix : new String[]{"/storage/emulated/0/", "storage/emulated/0/", "/sdcard/", "sdcard/"}) {
+        for (String prefix : new String[]{
+                "/storage/emulated/0/", "storage/emulated/0/", "/sdcard/", "sdcard/",
+                "/myfiles/", "myfiles/", "手机存储/", "内部存储/"
+        }) {
             if (lower.startsWith(prefix)) {
                 r = r.substring(prefix.length());
-                break;
+                lower = r.toLowerCase(Locale.ROOT);
             }
         }
         while (r.startsWith("/")) r = r.substring(1);
@@ -761,6 +781,11 @@ public class MainActivity extends Activity {
             if (!isValidRelativePath(op.targetPath)) {
                 cleanupPlaceholder(op);
                 sendError(op.requestId, "bad_target", "目标相册路径不合法");
+                return;
+            }
+            if (!isAllowedImageAlbumPath(op.targetPath)) {
+                cleanupPlaceholder(op);
+                sendError(op.requestId, "bad_target", "图片只能移动到 DCIM 或 Pictures 目录下");
                 return;
             }
             PhotoInfo info = queryPhoto(op.photoId);
@@ -938,6 +963,9 @@ public class MainActivity extends Activity {
     private static String friendlyMessage(Exception e) {
         String m = e.getMessage();
         if (m == null || m.isEmpty()) return e.getClass().getSimpleName();
+        if (m.contains("Primary directory") || m.contains("allowed directories")) {
+            return "这个位置系统不允许放图片（只能放在 DCIM 或 Pictures 下），请在设置里修改新建相册位置";
+        }
         return m;
     }
 
@@ -977,6 +1005,9 @@ public class MainActivity extends Activity {
                     String normalized = normalizeAlbumRoot(input);
                     if (normalized.isEmpty() || !isValidRelativePath(normalized)) {
                         return errorObject("bad_album_root", "路径不合法：请输入手机内部存储里的相对路径，例如 Pictures/Gallery/owner").toString();
+                    }
+                    if (!isAllowedImageAlbumPath(normalized)) {
+                        return errorObject("bad_album_root", "图片相册只能放在 DCIM 或 Pictures 目录下，例如 Pictures 或 Pictures/Gallery/owner").toString();
                     }
                     prefs.edit().putString(PREF_ALBUM_ROOT, normalized).apply();
                 }
@@ -1119,6 +1150,10 @@ public class MainActivity extends Activity {
                         String targetPath = newAlbumRoot() + albumName + "/";
                         if (!isValidRelativePath(targetPath)) {
                             sendError(requestId, "bad_target", "目标相册路径不合法");
+                            return;
+                        }
+                        if (!isAllowedImageAlbumPath(targetPath)) {
+                            sendError(requestId, "bad_target", "图片相册只能放在 DCIM 或 Pictures 目录下，请在设置里修改新建相册位置");
                             return;
                         }
                         if (albumExists(targetPath) || albumNameExists(albumName)) {

@@ -328,21 +328,21 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
 }
 .stage-backdrop {
   position: absolute;
-  inset: -22px;
+  inset: -14px;
   z-index: -2;
   background: radial-gradient(circle at 28% 22%, #213A50 0%, #0A0B0F 68%);
   background-size: cover;
   background-position: center;
-  /* 轻高斯模糊：保留照片色彩和层次，不要厚重磨砂 */
-  filter: blur(14px) saturate(1.16);
-  transform: scale(1.12);
-  opacity: 0.72;
+  /* 很轻的高斯模糊：保留照片细节，只做柔和过渡，避免磨砂感 */
+  filter: blur(6px) saturate(1.08);
+  transform: scale(1.08);
+  opacity: 0.78;
 }
 .stage-scrim {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, rgba(8, 8, 12, 0.5) 0%, rgba(8, 8, 12, 0.08) 42%, rgba(8, 8, 12, 0.66) 100%);
+  background: linear-gradient(180deg, rgba(8, 8, 12, 0.46) 0%, rgba(8, 8, 12, 0.05) 42%, rgba(8, 8, 12, 0.64) 100%);
 }
 .stage-top {
   flex: none;
