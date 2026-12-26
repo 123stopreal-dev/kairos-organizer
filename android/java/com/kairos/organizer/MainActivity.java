@@ -677,6 +677,7 @@ public class MainActivity extends Activity {
             if (updated <= 0) throw new IOException("系统没有更新这张照片（可能已被删除或移动）");
 
             cleanupPlaceholder(op);
+            nudgeGalleryRefresh(op.targetPath);
             JSONObject data = new JSONObject();
             data.put("photoId", op.photoId);
             data.put("from", info.relativePath);
@@ -722,6 +723,40 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /**
+     * 小米相册等系统相册只对 MediaStore 的“删除”事件立即刷新相册列表，
+     * 单纯更新 RELATIVE_PATH 后相册缓存不会跟着变（真机已验证）。
+     * 这里在目标相册插入一张极小的临时图，完成写入后立刻删除，
+     * 借这个删除事件让系统相册重新读取 MediaStore；临时图不会留在相册里。
+     */
+    private void nudgeGalleryRefresh(String albumPath) {
+        Uri uri = null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, "kairos-refresh-" + System.nanoTime() + ".png");
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, albumPath);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = resolver.insert(imagesCollection, values);
+            if (uri == null) return;
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out != null) out.write(PLACEHOLDER_PNG);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, done, null, null);
+            resolver.delete(uri, null, null);
+        } catch (Exception e) {
+            Log.w(TAG, "gallery refresh nudge failed", e);
+            if (uri != null) {
+                try {
+                    resolver.delete(uri, null, null);
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 
     @Override
