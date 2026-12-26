@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
  *  - 读取 MediaStore 里的系统相册和照片；
  *  - 用原生 ImageDecoder 解码缩略图（包括 HEIC），再交给 WebView；
  *  - 通过 ContentResolver 修改照片的 RELATIVE_PATH（真正移动到另一个相册）；
- *  - 新建相册（Pictures/<名称>/）；
+ *  - 新建相册（小米相册为 Pictures/Gallery/owner/<名称>/，其它机型为 Pictures/<名称>/）；
  *  - 通过系统授权弹窗获取修改/删除权限；
  *  - 删除照片走 MediaStore.createDeleteRequest，不静默删除。
  *
@@ -643,6 +643,58 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private boolean albumNameExists(String albumName) {
+        if ("none".equals(permissionState())) return false;
+        for (AlbumInfo a : queryAlbums()) {
+            if (a.name != null && a.name.trim().equalsIgnoreCase(albumName)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 新建相册时使用的根目录（以 / 结尾）。
+     *
+     * 小米/Redmi/POCO 的系统相册（小米相册）会把用户在相册里新建的相册存到
+     * Pictures/Gallery/owner/<相册名>/ 下。Kairos 新建相册也写到同一个根目录，
+     * 这样两边看到的是同一个相册。目录名先根据设备上已有的相册自动探测
+     * （Pictures/Gallery/<目录>/<相册>/），探测不到再按厂商回退。
+     *
+     * 其它品牌经查：华为/荣耀、OPPO/一加/realme、vivo/iQOO 的自建相册可以使用
+     * Pictures/ 下的普通文件夹；三星相册和 Google 相册的“相册”只存在于相册 App
+     * 自己的数据库里（无法用文件夹表示），新建文件夹时它们也会作为“文件夹相册”
+     * 显示。所以这些品牌统一用 Pictures/<相册名>/。
+     */
+    private String newAlbumRoot() {
+        if ("full".equals(permissionState()) || "partial".equals(permissionState())) {
+            Map<String, Integer> galleryDirs = new LinkedHashMap<>();
+            for (AlbumInfo a : queryAlbums()) {
+                String id = a.id;
+                if (id == null || !id.startsWith("Pictures/Gallery/")) continue;
+                String rest = id.substring("Pictures/Gallery/".length());
+                int slash = rest.indexOf('/');
+                // 需要 Gallery/<目录>/<相册>/ 这种层级，避免把 Gallery 下的普通文件夹误当根目录
+                if (slash <= 0 || rest.indexOf('/', slash + 1) < 0) continue;
+                String seg = rest.substring(0, slash);
+                Integer n = galleryDirs.get(seg);
+                galleryDirs.put(seg, n == null ? 1 : n + 1);
+            }
+            String bestSeg = null;
+            int bestCount = 0;
+            for (Map.Entry<String, Integer> e : galleryDirs.entrySet()) {
+                if (e.getValue() > bestCount) {
+                    bestCount = e.getValue();
+                    bestSeg = e.getKey();
+                }
+            }
+            if (bestSeg != null) return "Pictures/Gallery/" + bestSeg + "/";
+        }
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        if (manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco")) {
+            return "Pictures/Gallery/owner/";
+        }
+        return "Pictures/";
+    }
+
     private void executeMove(final PendingOp op) {
         try {
             requireReadPermission();
@@ -844,6 +896,12 @@ public class MainActivity extends Activity {
                 o.put("permission", permissionState());
                 o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                 o.put("app", appVersionName());
+                o.put("albumRoot", "Pictures");
+                try {
+                    String root = newAlbumRoot();
+                    o.put("albumRoot", root.endsWith("/") ? root.substring(0, root.length() - 1) : root);
+                } catch (Exception ignored) {
+                }
             } catch (JSONException ignored) {
             }
             return o.toString();
@@ -976,8 +1034,12 @@ public class MainActivity extends Activity {
                             sendError(requestId, "bad_album_name", "相册名称不合法（不能为空、不能包含 / \\ : * ? \" < > |）");
                             return;
                         }
-                        String targetPath = "Pictures/" + albumName + "/";
-                        if (albumExists(targetPath)) {
+                        String targetPath = newAlbumRoot() + albumName + "/";
+                        if (!isValidRelativePath(targetPath)) {
+                            sendError(requestId, "bad_target", "目标相册路径不合法");
+                            return;
+                        }
+                        if (albumExists(targetPath) || albumNameExists(albumName)) {
                             sendError(requestId, "album_exists", "已经有同名相册");
                             return;
                         }

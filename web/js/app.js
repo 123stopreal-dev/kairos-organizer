@@ -748,6 +748,7 @@
     updatePermissionUI();
     $('rememberScope').checked = app.settings.rememberScope !== false;
     $('deviceText').textContent = status.model || '—';
+    if ($('albumRootText')) $('albumRootText').textContent = status.albumRoot || 'Pictures';
   }
 
   /* ========================================================================
@@ -1898,7 +1899,7 @@
     openSheet(`
       <div class="sheet-grabber"></div>
       <h2 class="sheet-title" id="sheetTitle">新建相册</h2>
-      <p class="sheet-text">照片会移进这个新相册，放在手机 Pictures 文件夹里。相册创建后，以后也可以继续往里面整理。</p>
+      <p class="sheet-text">照片会移进这个新相册，位置：${escapeHtml((app.status && app.status.albumRoot) || 'Pictures')}。相册创建后，以后也可以继续往里面整理。</p>
       <input class="field" id="newAlbumInput" type="text" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如：旅行">
       <p class="field-error" id="newAlbumError"></p>
       <div class="sheet-actions">
