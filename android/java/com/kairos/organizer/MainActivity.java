@@ -17,12 +17,14 @@ import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.LruCache;
 import android.util.Size;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -123,6 +125,13 @@ public class MainActivity extends Activity {
     private volatile int pendingBatchWriteCount;
     private volatile String pendingDeleteRequestId;
     private volatile long pendingDeletePhotoId;
+
+    // 系统授权 / 删除确认弹窗关闭后，WebView 偶尔会补发一次“晚到”的触摸事件；
+    // 弹窗期间以及关闭后的保护期内直接吞掉触摸，避免误触相册或“下一张”。
+    private static final long DIALOG_INPUT_GUARD_MS = 900L;
+    private boolean systemDialogPending = false;
+    private long inputGuardUntil = 0L;
+    private boolean guardGestureActive = false;
 
     private static final class PhotoInfo {
         long id;
@@ -269,6 +278,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        noteSystemDialogClosed();
         if (webView != null) {
             webView.postDelayed(new Runnable() {
                 @Override
@@ -281,6 +291,29 @@ public class MainActivity extends Activity {
                 }
             }, 250);
         }
+    }
+
+    /** 系统弹窗结束（或界面回到前台）后，短时间内忽略 WebView 的触摸输入。 */
+    private void noteSystemDialogClosed() {
+        systemDialogPending = false;
+        inputGuardUntil = SystemClock.uptimeMillis() + DIALOG_INPUT_GUARD_MS;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (guardGestureActive) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                guardGestureActive = false;
+            }
+            return true;
+        }
+        if (systemDialogPending || SystemClock.uptimeMillis() < inputGuardUntil) {
+            // 把整个手势吞掉，直到手指抬起，避免只吞掉一半导致后面派生点击。
+            guardGestureActive = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -326,6 +359,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        noteSystemDialogClosed();
         if (requestCode != REQ_PERMISSION) return;
         String requestId = pendingPermissionRequestId;
         pendingPermissionRequestId = null;
@@ -677,9 +711,11 @@ public class MainActivity extends Activity {
                     pendingWrite = op;
                     PendingIntent pendingIntent = MediaStore.createWriteRequest(
                             resolver, Collections.singletonList(uri));
+                    systemDialogPending = true;
                     startIntentSenderForResult(pendingIntent.getIntentSender(), REQ_WRITE, null, 0, 0, 0);
                 } catch (Exception e) {
                     Log.e(TAG, "request write consent failed", e);
+                    systemDialogPending = false;
                     pendingWrite = null;
                     cleanupPlaceholder(op);
                     sendError(op.requestId, "consent_failed", friendlyMessage(e));
@@ -691,6 +727,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        noteSystemDialogClosed();
         if (requestCode == REQ_WRITE) {
             final PendingOp op = pendingWrite;
             pendingWrite = null;
@@ -771,7 +808,7 @@ public class MainActivity extends Activity {
                 o.put("sdk", Build.VERSION.SDK_INT);
                 o.put("permission", permissionState());
                 o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
-                o.put("app", "0.2.4");
+                o.put("app", appVersionName());
             } catch (JSONException ignored) {
             }
             return o.toString();
@@ -857,6 +894,7 @@ public class MainActivity extends Activity {
                     } else {
                         perms = new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
                     }
+                    systemDialogPending = true;
                     requestPermissions(perms, REQ_PERMISSION);
                 }
             });
@@ -951,8 +989,10 @@ public class MainActivity extends Activity {
                                     pendingBatchWriteRequestId = requestId;
                                     pendingBatchWriteCount = count;
                                     PendingIntent pendingIntent = MediaStore.createWriteRequest(resolver, uris);
+                                    systemDialogPending = true;
                                     startIntentSenderForResult(pendingIntent.getIntentSender(), REQ_BATCH_WRITE, null, 0, 0, 0);
                                 } catch (Exception e) {
+                                    systemDialogPending = false;
                                     pendingBatchWriteRequestId = null;
                                     pendingBatchWriteCount = 0;
                                     Log.e(TAG, "requestWriteAccess failed", e);
@@ -984,8 +1024,10 @@ public class MainActivity extends Activity {
                         pendingDeletePhotoId = id;
                         PendingIntent pendingIntent = MediaStore.createDeleteRequest(
                                 resolver, Collections.singletonList(uri));
+                        systemDialogPending = true;
                         startIntentSenderForResult(pendingIntent.getIntentSender(), REQ_DELETE, null, 0, 0, 0);
                     } catch (Exception e) {
+                        systemDialogPending = false;
                         pendingDeleteRequestId = null;
                         pendingDeletePhotoId = 0;
                         Log.e(TAG, "deletePhoto failed", e);
@@ -1009,6 +1051,34 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+        /** 用系统浏览器打开 https 链接（GitHub 主页 / 仓库 / 新版本下载页）。 */
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Uri uri = Uri.parse(url == null ? "" : url);
+                        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) return;
+                        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        Log.w(TAG, "openExternal failed", e);
+                    }
+                }
+            });
+        }
+    }
+
+    private String appVersionName() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version == null ? "" : version;
+        } catch (Exception e) {
+            return "";
         }
     }
 

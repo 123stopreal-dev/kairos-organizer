@@ -22,6 +22,15 @@
     albumOrder: 'kairos.org.albumOrder.v1',
     albumMeta: 'kairos.org.albumMeta.v1'
   };
+  const GITHUB = {
+    user: '123stopreal-dev',
+    repo: 'kairos-organizer',
+    profileUrl: 'https://github.com/123stopreal-dev',
+    repoUrl: 'https://github.com/123stopreal-dev/kairos-organizer',
+    releasesUrl: 'https://github.com/123stopreal-dev/kairos-organizer/releases',
+    issuesUrl: 'https://github.com/123stopreal-dev/kairos-organizer/issues',
+    releasesApi: 'https://api.github.com/repos/123stopreal-dev/kairos-organizer/releases/latest'
+  };
 
   const TIME_PRESETS = [
     { id: 'all', label: '全部时间', desc: '从最新的照片开始' },
@@ -58,7 +67,7 @@
     summary: { loading: false, count: 0, totalSize: 0, error: null },
     session: null,
     grantedIds: new Set(),
-    settings: { rememberScope: true },
+    settings: { rememberScope: true, disableAutoUpdate: false },
     bootstrapped: false,
     starting: false,
     actionPending: false,
@@ -70,6 +79,11 @@
     sheetCloseTimer: null,
     toastTimer: null,
     toastHideTimer: null,
+    warmTimer: 0,
+    updateChecking: false,
+    updateAutoChecked: false,
+    updateStatusText: '',
+    updateInfo: null,
     busyDepth: 0
   };
 
@@ -253,6 +267,7 @@
       const settings = JSON.parse(localStorage.getItem(KEYS.settings) || 'null');
       if (settings && typeof settings === 'object') {
         app.settings.rememberScope = settings.rememberScope !== false;
+        app.settings.disableAutoUpdate = settings.disableAutoUpdate === true;
       }
     } catch (e) { /* 用默认值 */ }
     try {
@@ -284,7 +299,8 @@
   function compactPhoto(p) {
     return {
       id: p.id, name: p.name || '', path: p.path || '', album: p.album || '',
-      size: p.size || 0, mime: p.mime || '', date: p.date || 0
+      size: p.size || 0, mime: p.mime || '', date: p.date || 0,
+      width: p.width || 0, height: p.height || 0, aspect: p.aspect || 0
     };
   }
 
@@ -292,7 +308,7 @@
     const id = p.id;
     return Object.assign({}, p, {
       thumb: p.thumb || `/__media/thumb/${id}?size=360`,
-      preview: p.preview || `/__media/thumb/${id}?size=1600`
+      preview: p.preview || `/__media/thumb/${id}?size=1200`
     });
   }
 
@@ -516,6 +532,7 @@
     if (app.session && app.session.index < app.session.queue.length) {
       setTimeout(() => { maybeEnsureConsent(); }, 100);
     }
+    scheduleAutoUpdateCheck();
   }
 
   function applyStatusAndMaybeBootstrap() {
@@ -714,7 +731,6 @@
     if (tab === 'organize') {
       if (!app.albumsLoaded && app.permission === 'full') loadAlbums();
       renderOrganize();
-      requestAnimationFrame(layoutCarousel);
       if (app.session && app.session.index < app.session.queue.length) {
         setTimeout(maybeEnsureConsent, 80);
       }
@@ -731,8 +747,200 @@
     const status = app.status || {};
     updatePermissionUI();
     $('rememberScope').checked = app.settings.rememberScope !== false;
-    $('versionText').textContent = status.app ? 'v' + status.app : '—';
     $('deviceText').textContent = status.model || '—';
+  }
+
+  /* ========================================================================
+     GitHub 与检查更新
+     ======================================================================== */
+
+  function openExternalUrl(url) {
+    if (!url) return;
+    if (native && typeof native.openExternal === 'function') {
+      native.openExternal(String(url));
+      return;
+    }
+    window.open(String(url), '_blank', 'noopener');
+  }
+
+  function versionParts(value) {
+    const text = String(value == null ? '' : value).trim();
+    const match = text.match(/\d+(?:\.\d+)*/);
+    if (!match) return [];
+    return match[0].split('.').map((n) => Number(n) || 0);
+  }
+
+  function compareVersions(a, b) {
+    const left = versionParts(a);
+    const right = versionParts(b);
+    const length = Math.max(left.length, right.length);
+    for (let i = 0; i < length; i++) {
+      const x = left[i] || 0;
+      const y = right[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function setUpdateStatus(text) {
+    app.updateStatusText = text || '';
+    const el = $('updateStatus');
+    if (el) el.textContent = app.updateStatusText || '点击检查更新';
+  }
+
+  function openUpdateSheet() {
+    const info = app.updateInfo;
+    if (!info) return;
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <h2 class="sheet-title" id="sheetTitle">发现新版本</h2>
+      <p class="sheet-text">当前 v${escapeHtml(info.currentVersion || info.current)}，GitHub 上最新是 ${escapeHtml(info.tag)}。</p>
+      <p class="sheet-text">点击「去下载」会用系统浏览器打开 GitHub，下载新版 APK。</p>
+      <div class="sheet-actions">
+        <button class="btn" id="updateLater" type="button">稍后</button>
+        <button class="btn primary" id="updateGo" type="button">去下载</button>
+      </div>
+    `, 'update');
+    $('updateLater').addEventListener('click', () => { closeSheet(); });
+    $('updateGo').addEventListener('click', () => {
+      const target = info.downloadUrl || info.releaseUrl;
+      closeSheet();
+      openExternalUrl(target);
+    });
+  }
+
+  function openLicenseSheet() {
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <h2 class="sheet-title" id="sheetTitle">第三方许可</h2>
+      <p class="sheet-text">Kairos 没有打包任何第三方开源库，界面使用原生 HTML / CSS / JavaScript 实现。</p>
+      <p class="sheet-text">运行环境为系统自带的 Android System WebView，遵循设备所带 WebView 的许可；应用图标在构建时由 Pillow 离线生成，不随应用分发。</p>
+      <div class="sheet-actions">
+        <button class="btn primary" id="licenseClose" type="button">知道了</button>
+      </div>
+    `, 'license');
+    $('licenseClose').addEventListener('click', () => { closeSheet(); });
+  }
+
+  function openSupportSheet() {
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <div class="sheet-nav">
+        <button class="sheet-back" id="supportBack" type="button" aria-label="返回">‹</button>
+        <h2 class="sheet-title" id="sheetTitle">更新与支持</h2>
+      </div>
+      <div class="support-list">
+        <button class="support-row" id="supportAuthor" type="button">
+          <span class="support-title">作者</span>
+          <span class="support-sub">123stopreal-dev</span>
+        </button>
+        <button class="support-row" id="supportLatest" type="button">
+          <span class="support-title">最新版本</span>
+          <span class="support-sub">${GITHUB.releasesUrl}</span>
+        </button>
+        <button class="support-row" id="supportHelp" type="button">
+          <span class="support-title">问题帮助</span>
+          <span class="support-sub">${GITHUB.issuesUrl}</span>
+        </button>
+        <button class="support-row" id="supportLicense" type="button">
+          <span class="support-title">开源许可</span>
+          <span class="support-sub">查看第三方许可说明</span>
+        </button>
+        <div class="support-row">
+          <span class="support-title">版本号</span>
+          <span class="support-sub">v${escapeHtml((app.status && app.status.app) || '—')}</span>
+        </div>
+        <button class="support-row" id="supportCheck" type="button">
+          <span class="support-title">检查更新</span>
+          <span class="support-sub" id="updateStatus">${escapeHtml(app.updateStatusText || '点击检查更新')}</span>
+        </button>
+        <div class="support-row inline">
+          <span class="support-title">关闭自动更新</span>
+          <label class="switch" aria-label="关闭自动更新">
+            <input type="checkbox" id="disableAutoUpdate">
+            <span class="switch-track"><span class="switch-knob"></span></span>
+          </label>
+        </div>
+      </div>
+    `, 'support');
+    $('supportBack').addEventListener('click', () => { closeSheet(); });
+    $('supportAuthor').addEventListener('click', () => { openExternalUrl(GITHUB.profileUrl); });
+    $('supportLatest').addEventListener('click', () => { openExternalUrl(GITHUB.releasesUrl); });
+    $('supportHelp').addEventListener('click', () => { openExternalUrl(GITHUB.issuesUrl); });
+    $('supportLicense').addEventListener('click', () => { openLicenseSheet(); });
+    $('supportCheck').addEventListener('click', () => { checkForUpdate(); });
+    const auto = $('disableAutoUpdate');
+    auto.checked = app.settings.disableAutoUpdate === true;
+    auto.addEventListener('change', () => {
+      app.settings.disableAutoUpdate = !!auto.checked;
+      saveSettings();
+      showToast(auto.checked ? '已关闭自动更新' : '已开启自动更新');
+      if (!auto.checked) {
+        app.updateAutoChecked = false;
+        scheduleAutoUpdateCheck();
+      }
+    });
+  }
+
+  async function checkForUpdate(options = {}) {
+    const auto = !!options.auto;
+    if (app.updateChecking) return;
+    app.updateChecking = true;
+    if (!auto) setUpdateStatus('正在连接 GitHub…');
+    try {
+      const response = await fetch(GITHUB.releasesApi, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (!response.ok) throw new Error('GitHub 返回 ' + response.status);
+      const data = await response.json();
+      const tag = String(data.tag_name || data.name || '').trim();
+      const latest = versionParts(tag);
+      if (!latest.length) throw new Error('没有找到版本号');
+      const currentVersion = (app.status && app.status.app) || '';
+      const releaseUrl = data.html_url || (GITHUB.repoUrl + '/releases/latest');
+      const apkAsset = (data.assets || []).find((asset) => /\.apk$/i.test(asset.name || ''));
+      const downloadUrl = apkAsset && apkAsset.browser_download_url ? apkAsset.browser_download_url : releaseUrl;
+      app.updateInfo = {
+        tag,
+        latest: latest.join('.'),
+        current: versionParts(currentVersion).join('.'),
+        currentVersion,
+        releaseUrl,
+        downloadUrl,
+        name: data.name || tag
+      };
+      if (compareVersions(latest.join('.'), currentVersion) > 0) {
+        setUpdateStatus('发现新版本 ' + tag);
+        if (auto) showToast('发现新版本 ' + tag + '，可在「更新与支持」里下载');
+        else openUpdateSheet();
+      } else {
+        if (!auto) {
+          setUpdateStatus('已是最新版本');
+          showToast('已是最新版本');
+        } else {
+          setUpdateStatus('');
+        }
+      }
+    } catch (error) {
+      if (!auto) {
+        setUpdateStatus('检查失败，请稍后再试');
+        showToast('检查更新失败：' + (error && error.message ? error.message : '网络错误'));
+      } else {
+        setUpdateStatus('');
+      }
+    } finally {
+      app.updateChecking = false;
+    }
+  }
+
+  function scheduleAutoUpdateCheck() {
+    if (app.updateAutoChecked) return;
+    app.updateAutoChecked = true;
+    if (app.settings.disableAutoUpdate) return;
+    setTimeout(() => {
+      if (!app.settings.disableAutoUpdate) checkForUpdate({ auto: true });
+    }, 2500);
   }
 
   /* ========================================================================
@@ -1027,37 +1235,51 @@
     }
   }
 
-  // 按原图比例把上一张 / 本张 / 下一张缩放到舞台里；圆角跟着图片本身走，
-  // 不再用固定比例的黑底或渐变蒙版裁切。
-  function fitCarouselImage(img, card, maxWidth, maxHeight) {
-    const nw = img.naturalWidth || 0;
-    const nh = img.naturalHeight || 0;
-    if (!nw || !nh) return false;
-    const scale = Math.min(maxWidth / nw, maxHeight / nh);
-    card.style.width = Math.max(1, Math.round(nw * scale)) + 'px';
-    card.style.height = Math.max(1, Math.round(nh * scale)) + 'px';
-    return true;
+  const CENTER_MAX_WIDTH_RATIO = 0.64;
+  const SIDE_MAX_WIDTH_RATIO = 0.50;
+  const SIDE_MAX_HEIGHT_RATIO = 0.86;
+
+  function photoAspect(photo) {
+    if (!photo) return 0;
+    if (photo.aspect > 0) return photo.aspect;
+    if (photo.width > 0 && photo.height > 0) return photo.width / photo.height;
+    return 0;
   }
 
-  function layoutCarousel() {
+  function fitCard(aspect, maxWidth, maxHeight) {
+    if (!aspect || aspect <= 0) return null;
+    const height = Math.min(maxHeight, maxWidth / aspect);
+    return {
+      width: Math.max(1, Math.round(aspect * height)),
+      height: Math.max(1, Math.round(height))
+    };
+  }
+
+  // 每张卡片都按自己的照片比例定尺寸：竖图/横图切换时卡片不会突然变形，
+  // 两侧卡片缩小后从左右两侧叠到中间卡片后面，中间卡片始终在最上层。
+  function sizeCarouselCards() {
     const carousel = $('carousel');
     if (!carousel) return;
+    const s = app.session;
     const width = carousel.clientWidth;
     const height = carousel.clientHeight;
-    if (!width || !height) return;
-
-    const usable = Math.max(0, width);
-    fitCarouselImage($('currentImg'), $('currentCard'), usable * 0.58, height);
-
-    for (const [imgId, cardId] of [['prevImg', 'prevCard'], ['nextImg', 'nextCard']]) {
-      const img = $(imgId);
-      const card = $(cardId);
-      if (!img || !card) continue;
-      if (!fitCarouselImage(img, card, usable * 0.21, height * 0.74)) {
-        card.style.width = '';
-        card.style.height = '';
-      }
-    }
+    if (!s || !width || !height) return;
+    const lastEntry = s.history.length ? s.history[s.history.length - 1] : null;
+    const prev = lastEntry ? s.queue.find((p) => sameId(p.id, lastEntry.photoId)) : null;
+    const current = s.queue[s.index] || null;
+    const next = s.queue[s.index + 1] || null;
+    const place = (card, photo, isCenter) => {
+      if (!card) return;
+      const aspect = photoAspect(photo);
+      const fit = aspect ? fitCard(aspect,
+        width * (isCenter ? CENTER_MAX_WIDTH_RATIO : SIDE_MAX_WIDTH_RATIO),
+        isCenter ? height : height * SIDE_MAX_HEIGHT_RATIO) : null;
+      card.style.width = fit ? fit.width + 'px' : '';
+      card.style.height = fit ? fit.height + 'px' : '';
+    };
+    place($('currentCard'), current, true);
+    place($('prevCard'), prev, false);
+    place($('nextCard'), next, false);
   }
 
   function renderStage(options = {}) {
@@ -1076,6 +1298,8 @@
 
     setCarouselImage($('prevImg'), $('prevCard'), prev ? prev.thumb : null);
     setCarouselImage($('nextImg'), $('nextCard'), next ? next.thumb : null);
+    $('prevImg').dataset.photoId = prev ? String(prev.id) : '';
+    $('nextImg').dataset.photoId = next ? String(next.id) : '';
     $('prevCard').disabled = !hasPrev;
     $('prevLabel').disabled = !hasPrev;
     // 最后一张没有下一张预览，但「下一张/跳过」仍然要能把最后一张跳过去并结束整理。
@@ -1099,54 +1323,114 @@
     const currentImg = $('currentImg');
     if (currentImg.getAttribute('src') !== photo.preview) currentImg.src = photo.preview;
     currentImg.alt = photo.name || '本张照片';
-    $('stageBackdrop').style.backgroundImage = `url("${photo.preview}")`;
+    currentImg.dataset.photoId = String(photo.id);
+    // 背景只做模糊氛围，用缩略图即可，避免每次切换都解码一张大图。
+    $('stageBackdrop').style.backgroundImage = `url("${photo.thumb}")`;
 
-    requestAnimationFrame(layoutCarousel);
     syncAlbumGrid();
-    warmPhotos();
+    // 预加载放到切换动画之后，别在动画期间抢图片解码。
+    clearTimeout(app.warmTimer);
+    app.warmTimer = setTimeout(warmPhotos, options.animate ? 480 : 80);
+    sizeCarouselCards();
     if (options.animate) animateCarousel(options.direction || 'forward');
   }
 
   function animateCarousel(direction) {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (!document.querySelector('.carousel')) return;
+    const carousel = $('carousel');
+    if (!carousel) return;
     const forward = direction !== 'back';
-    const dx = forward ? 24 : -24;
-    const opts = { duration: 360, easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)' };
     const center = $('currentCard');
     const prev = $('prevCard');
     const next = $('nextCard');
-    if (center && center.animate) {
-      center.animate([
-        { opacity: 0, transform: `translateX(${dx}px) scale(0.93)` },
-        { opacity: 1, transform: 'translateX(0) scale(1)' }
-      ], opts);
-    }
-    for (const card of [prev, next]) {
-      if (!card || !card.animate) continue;
-      const targetOpacity = card.disabled ? 0.28 : 1;
-      card.animate([
-        { opacity: 0, transform: `translateX(${dx * 0.6}px) scale(0.9)` },
-        { opacity: targetOpacity, transform: 'translateX(0) scale(1)' }
-      ], opts);
-    }
+    if (!center || !prev || !next || !center.animate) return;
+
+    // iTunes Cover Flow 风格：本张在正中压在最上面，前后两张倾斜着叠在它下面。
+    // 切换时旧封面带着“封面大小”旋转滑向侧面，新封面从对应侧面的倾斜位置转到正中。
+    const s = app.session;
+    const carouselWidth = carousel.clientWidth;
+    const carouselHeight = carousel.clientHeight;
+    if (!s || !carouselWidth || !carouselHeight) return;
+    sizeCarouselCards();
+    const centerWidth = center.offsetWidth;
+    const centerHeight = center.offsetHeight;
+    if (!centerWidth || !centerHeight) return;
+    const centerX = center.offsetLeft + centerWidth / 2;
+    const sideCenterX = (card) => card.offsetLeft + card.offsetWidth / 2;
+    const outgoing = forward ? prev : next; // 旧“本张”滑向的一侧
+    const incoming = forward ? next : prev; // 新“下一张/上一张”从外侧滑入
+    const sideRest = (card) => {
+      const isLeft = card.classList.contains('left');
+      return `translateZ(-30px) rotateY(${isLeft ? 38 : -38}deg) scale(0.9)`;
+    };
+    const opts = { duration: 440, easing: 'cubic-bezier(0.2, 0.78, 0.22, 1)' };
+
+    // 新“本张”：按它自己作为侧卡时的尺寸和槽位算起点，竖图→横图时比例也连续。
+    const curPhoto = s.queue[s.index] || null;
+    const curAspect = photoAspect(curPhoto);
+    const curSideFit = curAspect
+      ? fitCard(curAspect, carouselWidth * SIDE_MAX_WIDTH_RATIO, carouselHeight * SIDE_MAX_HEIGHT_RATIO)
+      : null;
+    const curSideHeight = curSideFit ? curSideFit.height : carouselHeight * SIDE_MAX_HEIGHT_RATIO;
+    const curSideWidth = curSideFit ? curSideFit.width : carouselWidth * 0.3;
+    const fromScale = (curSideHeight / centerHeight) * 0.9;
+    // 两侧卡片始终贴住舞台左右边缘：前进从右侧贴边位置进来，后退从左侧贴边位置进来。
+    const slotCenter = forward
+      ? carouselWidth - curSideWidth / 2
+      : curSideWidth / 2;
+    const fromX = slotCenter - centerX;
+    center.animate([
+      {
+        transform: `translateX(${fromX}px) translateZ(-30px) rotateY(${forward ? -38 : 38}deg) scale(${fromScale})`,
+        opacity: 0.55
+      },
+      { transform: 'translateX(0) translateZ(0) rotateY(0deg) scale(1)', opacity: 1 }
+    ], opts);
+
+    // 旧“本张”：按它作为中间卡片时的尺寸滑出，再旋转收拢到侧面。
+    const lastEntry = s.history.length ? s.history[s.history.length - 1] : null;
+    const outPhoto = forward
+      ? (lastEntry ? s.queue.find((p) => sameId(p.id, lastEntry.photoId)) : null)
+      : (s.queue[s.index + 1] || null);
+    const outAspect = photoAspect(outPhoto);
+    const outCenterFit = outAspect
+      ? fitCard(outAspect, carouselWidth * CENTER_MAX_WIDTH_RATIO, carouselHeight)
+      : null;
+    const outCenterHeight = outCenterFit ? outCenterFit.height : centerHeight;
+    const toScale = outCenterHeight / Math.max(1, outgoing.offsetHeight);
+    const toCenterX = centerX - sideCenterX(outgoing);
+    outgoing.animate([
+      {
+        transform: `translateX(${toCenterX}px) translateZ(34px) rotateY(0deg) scale(${toScale})`,
+        opacity: 1
+      },
+      { transform: sideRest(outgoing), opacity: outgoing.disabled ? 0.28 : 1 }
+    ], opts);
+
+    // 另一侧的新封面从更外侧的倾斜位置滑入，补上队列。
+    const dir = forward ? 1 : -1;
+    incoming.animate([
+      {
+        transform: `translateX(${dir * 26}px) translateZ(-90px) rotateY(${forward ? -52 : 52}deg) scale(0.82)`,
+        opacity: 0
+      },
+      { transform: sideRest(incoming), opacity: incoming.disabled ? 0.28 : 1 }
+    ], opts);
   }
 
   function warmPhotos() {
     const s = app.session;
     if (!s) return;
-    const ids = [s.index + 1, s.index + 2, s.index - 1];
-    for (const idx of ids) {
-      const p = s.queue[idx];
-      if (!p) continue;
-      const img = new Image();
-      img.src = idx > s.index ? p.thumb : p.preview;
-    }
+    const next = s.queue[s.index + 1];
     const next2 = s.queue[s.index + 2];
-    if (next2) {
-      const img = new Image();
-      img.src = next2.preview;
+    const prev = s.queue[s.index - 1];
+    // 下一张马上会被换到中间，缩略图和大图都提前备好，切换动画期间就不用等解码。
+    for (const p of [next, next2]) {
+      if (!p) continue;
+      new Image().src = p.thumb;
+      new Image().src = p.preview;
     }
+    if (prev) new Image().src = prev.preview;
   }
 
   function renderComplete() {
@@ -1277,11 +1561,13 @@
     if (!ids.length) return true;
     app.consentInFlight = true;
     showBusy('等待系统确认…');
+    // 系统弹窗还没弹出前就先上锁，防止弹窗关闭瞬间的“晚到”点击打进相册或跳过按钮。
+    app.actionLockUntil = Date.now() + 1000;
     try {
       await callAsync('requestWriteAccess', JSON.stringify(ids));
       ids.forEach((id) => app.grantedIds.add(id));
       // 系统授权弹窗关闭后，输入事件可能会晚到；短暂忽略点击。
-      app.actionLockUntil = Date.now() + 600;
+      app.actionLockUntil = Date.now() + 1000;
       return true;
     } catch (error) {
       if (initial) throw error;
@@ -1315,7 +1601,7 @@
       saveSession();
       if (options.saveScope) saveScope();
       // 系统授权弹窗关闭后，输入事件可能会晚到；短暂忽略点击，避免第一张被误跳过。
-      app.actionLockUntil = Date.now() + 700;
+      app.actionLockUntil = Date.now() + 1000;
       setTab('organize');
       renderOrganize({ animate: true, direction: 'forward' });
     } catch (error) {
@@ -1564,14 +1850,17 @@
     const photo = s.queue[s.index];
     if (!photo) return;
     app.actionPending = true;
+    app.actionLockUntil = Date.now() + 1000;
     try {
       await callAsync('deletePhoto', String(photo.id));
+      // 删除确认弹窗关闭后同样可能补发点击；锁住界面，避免把下一张误移走或跳过。
+      app.actionLockUntil = Date.now() + 1000;
       const idx = s.queue.findIndex((p) => sameId(p.id, photo.id));
       if (idx >= 0) s.queue.splice(idx, 1);
       s.counts.deleted = (s.counts.deleted || 0) + 1;
       s.skippedIds = s.skippedIds.filter((id) => !sameId(id, photo.id));
-      // 删除不可撤销：清空撤销栈，避免「上一张」去撤销一个更早的移动而让人误以为能恢复照片。
-      s.history = [];
+      // 删除本身不可撤销，但保留之前已经处理过的记录：
+      // 左侧「上一张」仍能显示并撤销上一张的移动/跳过，不会因为删了一张就整段记录消失。
       const changed = removePhotoFromAlbums(photo);
       saveSession();
       if (s.index >= s.queue.length) {
@@ -2237,7 +2526,8 @@
       gesture.lastX = event.clientX;
       const offset = Math.max(-46, Math.min(46, dx * 0.45));
       carousel.style.transition = 'none';
-      carousel.style.transform = `translateX(${offset}px)`;
+      // 拖动时整组封面跟着轻微偏转，松开后再进入 Cover Flow 切换动画。
+      carousel.style.transform = `translateX(${offset}px) rotateY(${(offset * 0.1).toFixed(2)}deg)`;
     });
 
     const finishGesture = (event, cancelled) => {
@@ -2517,6 +2807,15 @@
     $('gateAllow').addEventListener('click', onGateAllow);
     $('gateSettings').addEventListener('click', () => { if (native) native.openAppSettings(); });
 
+    // 系统授权 / 删除确认弹窗刚关闭时，系统可能把一次点击补发进 WebView；
+    // app.actionLockUntil 生效期间直接吞掉点击，避免把当前照片误移走或跳过。
+    document.addEventListener('click', (event) => {
+      if (Date.now() < (app.actionLockUntil || 0)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+
     document.querySelectorAll('.tab').forEach((btn) => {
       btn.addEventListener('click', () => { setTab(btn.dataset.tab); });
     });
@@ -2546,13 +2845,21 @@
       if (app.albumSortMode) exitAlbumSortMode();
       else openAlbumSettingsList();
     });
-    for (const id of ['currentImg', 'prevImg', 'nextImg']) {
-      const img = $(id);
+    // 图片真实解码完成后记住比例并重新定卡片尺寸，避免竖图/横图切换时靠猜尺寸。
+    for (const imgId of ['currentImg', 'prevImg', 'nextImg']) {
+      const img = $(imgId);
       if (!img) continue;
-      img.addEventListener('load', () => requestAnimationFrame(layoutCarousel));
-      img.addEventListener('error', () => requestAnimationFrame(layoutCarousel));
+      img.addEventListener('load', () => {
+        const s = app.session;
+        const pid = img.dataset.photoId;
+        if (s && pid && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const photo = s.queue.find((p) => sameId(p.id, pid));
+          if (photo) photo.aspect = img.naturalWidth / img.naturalHeight;
+        }
+        sizeCarouselCards();
+      });
     }
-    window.addEventListener('resize', () => requestAnimationFrame(layoutCarousel));
+    window.addEventListener('resize', () => sizeCarouselCards());
 
     $('finishBtn').addEventListener('click', finishSession);
     $('redoBtn').addEventListener('click', redoSkipped);
@@ -2560,6 +2867,7 @@
 
     $('settingsPermBtn').addEventListener('click', requestFullAccess);
     $('settingsOpenBtn').addEventListener('click', () => { if (native) native.openAppSettings(); });
+    $('updateSupportBtn').addEventListener('click', () => { openSupportSheet(); });
     $('rememberScope').addEventListener('change', (event) => {
       app.settings.rememberScope = !!event.target.checked;
       saveSettings();

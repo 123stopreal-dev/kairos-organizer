@@ -174,8 +174,9 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
   position: fixed;
   left: 50%;
   bottom: calc(6px + env(safe-area-inset-bottom, 0px));
-  width: calc(100% - 24px);
-  max-width: 380px;
+  width: calc((100% - 96px) * 0.8);
+  max-width: 240px;
+  min-width: 184px;
   height: 54px;
   transform: translateX(-50%);
   padding: 5px 8px;
@@ -312,7 +313,7 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
 /* Stage */
 .stage {
   position: relative;
-  flex: 0 0 clamp(250px, 34vh, 300px);
+  flex: 0 0 clamp(270px, 36vh, 320px);
   margin: 0 8px;
   border-radius: 28px;
   overflow: hidden;
@@ -401,8 +402,11 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 0;
   padding: 2px 0 1px;
+  /* iTunes Cover Flow 风格的 3D 舞台 */
+  perspective: 820px;
+  perspective-origin: 50% 45%;
   transition: transform 0.18s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 .carousel-card {
@@ -418,18 +422,22 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
   text-align: center;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
   border: 1.5px solid rgba(255, 255, 255, 0.6);
+  transform-origin: 50% 50%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   -webkit-touch-callout: none;
   user-select: none;
 }
 .carousel-card.center {
   position: relative;
-  z-index: 2;
-  width: 50%;
+  z-index: 3;
+  width: 60%;
   height: 100%;
   border-radius: 22px;
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48);
   border-color: rgba(255, 255, 255, 0.28);
   background: #111216;
+  transform: translateZ(0) rotateY(0deg) scale(1);
 }
 .carousel-card.side {
   position: absolute;
@@ -438,15 +446,25 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
   bottom: 0;
   margin-top: auto;
   margin-bottom: auto;
-  width: 24%;
-  height: 64%;
+  /* 具体宽高由 JS 按每张照片的比例设置；这里只是没有尺寸信息时的兜底 */
+  width: 40%;
+  height: 82%;
   opacity: 1;
   border-radius: 16px;
-  background: transparent;
+  background: rgba(14, 15, 20, 0.72);
   transition: opacity 0.2s ease;
+  will-change: transform, opacity;
 }
-.carousel-card.side.left { left: 0; }
-.carousel-card.side.right { right: 0; }
+.carousel-card.side.left {
+  left: 0;
+  right: auto;
+  transform: translateZ(-30px) rotateY(38deg) scale(0.9);
+}
+.carousel-card.side.right {
+  right: 0;
+  left: auto;
+  transform: translateZ(-30px) rotateY(-38deg) scale(0.9);
+}
 .carousel-card.side:disabled { opacity: 0.28; }
 .carousel-card.side:not(.has-image) {
   background: rgba(255, 255, 255, 0.1);
@@ -1000,6 +1018,51 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
 .tip p { color: #3A3A3C; font-size: 13px; line-height: 1.55; }
 .privacy { color: var(--muted); font-size: 12px; line-height: 1.6; padding: 12px 0 14px; border-top: 0.5px solid var(--line); }
 
+/* 关于 Kairos：可点击的设置行、检查更新状态 */
+button.row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+button.row:active { opacity: 0.6; }
+.support-entry { display: inline-flex; align-items: center; gap: 9px; }
+
+/* 更新与支持页 */
+.support-list { margin: 4px 0 2px; }
+.support-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: 0;
+  border-top: 0.5px solid var(--line);
+  background: transparent;
+  padding: 13px 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.support-row:first-child { border-top: 0; }
+button.support-row:active { opacity: 0.55; }
+.support-row.inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.support-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+.support-sub { font-size: 13px; line-height: 1.5; color: var(--muted); word-break: break-all; text-align: left; }
+.support-row.inline .switch { flex: none; }
+
 /* ==========================================================================
    Sheets
    ========================================================================== */
@@ -1398,7 +1461,8 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--tabbar-total) + 12px);
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
   z-index: 110;
   max-width: 86vw;
   padding: 10px 16px;
@@ -1409,7 +1473,7 @@ button:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.55); outline-offs
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
-  transform: translateX(-50%) translateY(8px);
+  transform: translateX(-50%) translateY(-8px);
   opacity: 0;
   transition: opacity 0.2s ease, transform 0.2s ease;
   pointer-events: none;
