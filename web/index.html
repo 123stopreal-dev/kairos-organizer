@@ -89,7 +89,7 @@
                 </svg>
               </span>
             </button>
-            <div class="carousel-card center" id="currentCard">
+            <div class="carousel-card center" id="currentCard" role="button" tabindex="0" aria-label="查看当前照片的大图">
               <img id="currentImg" alt="" draggable="false">
             </div>
             <button class="carousel-card side right" id="nextCard" type="button" aria-label="下一张，跳过本张">
@@ -223,10 +223,10 @@
               <span class="switch-track"><span class="switch-knob"></span></span>
             </label>
           </div>
-          <div class="row static">
+          <button class="row" id="albumRootRow" type="button">
             <span>新建相册位置</span>
-            <span class="row-value" id="albumRootText">Pictures</span>
-          </div>
+            <span class="row-value"><span id="albumRootText">Pictures</span> ›</span>
+          </button>
         </div>
       </section>
 

@@ -862,6 +862,48 @@
     openSyncHelpSheet(true);
   }
 
+  function openAlbumRootSheet() {
+    const status = app.status || {};
+    const current = status.albumRoot || 'Pictures';
+    const auto = status.albumRootAuto || current;
+    const custom = status.albumRootCustom || '';
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <h2 class="sheet-title" id="sheetTitle">新建相册位置</h2>
+      <p class="sheet-text">以后新建的相册会创建在这个文件夹下。填写手机内部存储里的相对路径，例如 <strong>Pictures/Gallery/owner</strong> 或 <strong>Pictures</strong>；留空保存或点「恢复自动」会按机型自动识别。</p>
+      <label class="album-edit-label" for="albumRootInput">自定义路径</label>
+      <input class="field" id="albumRootInput" type="text" value="${escapeHtml(custom || current)}" placeholder="例如 Pictures/Gallery/owner" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="field-error" id="albumRootError"></p>
+      <p class="sheet-text">当前生效：<strong>${escapeHtml(current)}</strong><br>自动识别：<strong>${escapeHtml(auto)}</strong></p>
+      <p class="sheet-text">提示：小米相册的「我的相册」目录（通常是 Pictures/Gallery/owner）由小米相册自己管理，整理后可能需要在完成页按提示强制系统相册重新扫描。</p>
+      <div class="sheet-actions">
+        <button class="btn" id="albumRootReset" type="button">恢复自动</button>
+        <button class="btn primary" id="albumRootSave" type="button">保存</button>
+      </div>
+    `, 'album-root');
+    const input = $('albumRootInput');
+    const error = $('albumRootError');
+    const applyResult = (message) => {
+      const statusNow = readStatus();
+      if (statusNow) app.status = statusNow;
+      renderSettings();
+      closeSheet();
+      showToast(message);
+    };
+    const saveRoot = (value) => {
+      error.textContent = '';
+      try {
+        readSync('setAlbumRoot', value);
+        applyResult(value.trim() ? '已保存新建相册位置' : '已恢复自动识别');
+      } catch (err) {
+        error.textContent = err.message || '保存失败';
+      }
+    };
+    input.addEventListener('input', () => { error.textContent = ''; });
+    $('albumRootReset').addEventListener('click', () => { saveRoot(''); });
+    $('albumRootSave').addEventListener('click', () => { saveRoot(input.value.trim()); });
+  }
+
   function openSupportSheet() {
     openSheet(`
       <div class="sheet-grabber"></div>
@@ -2396,7 +2438,10 @@
       button.classList.add('is-sort-done');
     }
     const hint = $('panelHint');
-    if (hint) hint.textContent = '拖动相册调整顺序 · 点「完成」保存并退出';
+    if (hint) {
+      hint.textContent = '按住相册拖动调整顺序 · 点「完成」保存并退出';
+      hint.classList.add('is-sort-hint');
+    }
     if (navigator.vibrate) {
       try { navigator.vibrate(12); } catch (e) { /* 忽略 */ }
     }
@@ -2416,7 +2461,10 @@
       button.classList.remove('is-sort-done');
     }
     const hint = $('panelHint');
-    if (hint) hint.textContent = '点一下，照片就移进这个相册并继续';
+    if (hint) {
+      hint.textContent = '点一下，照片就移进这个相册并继续';
+      hint.classList.remove('is-sort-hint');
+    }
     app.albumClickGuardUntil = Date.now() + 350;
     saveAlbumOrderFromGrid();
     if (!options.silent) showToast('已记住相册顺序');
@@ -2901,6 +2949,20 @@
     }
     window.addEventListener('resize', () => sizeCarouselCards());
 
+    $('currentCard').addEventListener('click', () => {
+      if (app.originalViewerOpen || app.actionPending || app.starting) return;
+      if (Date.now() < (app.swipeClickGuardUntil || 0)) return;
+      if (Date.now() < (app.actionLockUntil || 0)) return;
+      const s = app.session;
+      if (!s || s.index >= s.queue.length) return;
+      openOriginalViewer(s.queue[s.index]);
+    });
+    $('currentCard').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        $('currentCard').click();
+      }
+    });
     $('finishBtn').addEventListener('click', finishSession);
     $('redoBtn').addEventListener('click', redoSkipped);
     $('undoFinishBtn').addEventListener('click', () => { undoLast(); });
@@ -2908,6 +2970,7 @@
     $('settingsPermBtn').addEventListener('click', requestFullAccess);
     $('settingsOpenBtn').addEventListener('click', () => { if (native) native.openAppSettings(); });
     $('updateSupportBtn').addEventListener('click', () => { openSupportSheet(); });
+    $('albumRootRow').addEventListener('click', () => { openAlbumRootSheet(); });
     $('completeSyncHelp').addEventListener('click', () => { openSyncHelpSheet(false); });
     $('settingsSyncHelp').addEventListener('click', () => { openSyncHelpSheet(false); });
     $('rememberScope').addEventListener('change', (event) => {

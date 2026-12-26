@@ -8,6 +8,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -85,6 +86,8 @@ public class MainActivity extends Activity {
     private static final String APP_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + APP_HOST + "/index.html";
     private static final String BACKGROUND = "#F2F2F7";
+    private static final String PREFS_NAME = "kairos";
+    private static final String PREF_ALBUM_ROOT = "new_album_root";
 
     /** 1x1 透明 PNG，用来让 MediaStore 创建新相册目录。文件保持 pending，不会出现在相册里。 */
     private static final byte[] PLACEHOLDER_PNG = new byte[]{
@@ -654,10 +657,11 @@ public class MainActivity extends Activity {
     /**
      * 新建相册时使用的根目录（以 / 结尾）。
      *
-     * 小米/Redmi/POCO 的系统相册（小米相册）会把用户在相册里新建的相册存到
-     * Pictures/Gallery/owner/<相册名>/ 下。Kairos 新建相册也写到同一个根目录，
-     * 这样两边看到的是同一个相册。目录名先根据设备上已有的相册自动探测
-     * （Pictures/Gallery/<目录>/<相册>/），探测不到再按厂商回退。
+     * 优先使用用户在设置里保存的自定义路径（相对内部存储，如 Pictures/Gallery/owner）；
+     * 留空/恢复自动时：小米/Redmi/POCO 的系统相册会把用户在相册里新建的相册存到
+     * Pictures/Gallery/owner/<相册名>/ 下，Kairos 新建相册也写到同一个根目录。
+     * 目录名先根据设备上已有的相册自动探测（Pictures/Gallery/<目录>/<相册>/），
+     * 探测不到再按厂商回退。
      *
      * 其它品牌经查：华为/荣耀、OPPO/一加/realme、vivo/iQOO 的自建相册可以使用
      * Pictures/ 下的普通文件夹；三星相册和 Google 相册的“相册”只存在于相册 App
@@ -665,10 +669,40 @@ public class MainActivity extends Activity {
      * 显示。所以这些品牌统一用 Pictures/<相册名>/。
      *
      * 注意：小米相册的 owner 目录由小米相册自己的数据库管理，第三方 App 直接写入后
-     * 系统相册可能不会立刻显示；Kairos 会在首次使用和整理完成时提示用户强制系统
-     * 相册重新扫描文件夹（清除相册数据/重装相册/重启手机）。
+     * 系统相册可能不会立刻显示；Kairos 会提示用户强制系统相册重新扫描文件夹。
      */
-    private String newAlbumRoot() {
+    private String savedAlbumRoot() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String v = prefs.getString(PREF_ALBUM_ROOT, "");
+            if (TextUtils.isEmpty(v)) return "";
+            String normalized = normalizeAlbumRoot(v);
+            if (normalized.isEmpty() || !isValidRelativePath(normalized)) return "";
+            return normalized;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String normalizeAlbumRoot(String raw) {
+        if (raw == null) return "";
+        String r = raw.trim().replace('\\', '/');
+        if (r.isEmpty()) return "";
+        String lower = r.toLowerCase(Locale.ROOT);
+        // 允许用户直接粘贴内部存储绝对路径
+        for (String prefix : new String[]{"/storage/emulated/0/", "storage/emulated/0/", "/sdcard/", "sdcard/"}) {
+            if (lower.startsWith(prefix)) {
+                r = r.substring(prefix.length());
+                break;
+            }
+        }
+        while (r.startsWith("/")) r = r.substring(1);
+        while (r.endsWith("/")) r = r.substring(0, r.length() - 1);
+        if (r.isEmpty()) return "";
+        return r + "/";
+    }
+
+    private String autoAlbumRoot() {
         if ("full".equals(permissionState()) || "partial".equals(permissionState())) {
             Map<String, Integer> galleryDirs = new LinkedHashMap<>();
             for (AlbumInfo a : queryAlbums()) {
@@ -697,6 +731,28 @@ public class MainActivity extends Activity {
             return "Pictures/Gallery/owner/";
         }
         return "Pictures/";
+    }
+
+    private String newAlbumRoot() {
+        String custom = savedAlbumRoot();
+        if (!custom.isEmpty()) return custom;
+        return autoAlbumRoot();
+    }
+
+    private static String stripTrailingSlash(String path) {
+        if (path == null) return "";
+        String p = path;
+        while (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        return p;
+    }
+
+    private void putAlbumRootInfo(JSONObject o) throws JSONException {
+        String custom = savedAlbumRoot();
+        String auto = autoAlbumRoot();
+        String root = custom.isEmpty() ? auto : custom;
+        o.put("albumRoot", stripTrailingSlash(root));
+        o.put("albumRootAuto", stripTrailingSlash(auto));
+        o.put("albumRootCustom", stripTrailingSlash(custom));
     }
 
     private void executeMove(final PendingOp op) {
@@ -902,13 +958,35 @@ public class MainActivity extends Activity {
                 o.put("app", appVersionName());
                 o.put("albumRoot", "Pictures");
                 try {
-                    String root = newAlbumRoot();
-                    o.put("albumRoot", root.endsWith("/") ? root.substring(0, root.length() - 1) : root);
+                    putAlbumRootInfo(o);
                 } catch (Exception ignored) {
                 }
             } catch (JSONException ignored) {
             }
             return o.toString();
+        }
+
+        @JavascriptInterface
+        public String setAlbumRoot(String root) {
+            try {
+                String input = root == null ? "" : root.trim();
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                if (input.isEmpty() || "auto".equalsIgnoreCase(input)) {
+                    prefs.edit().remove(PREF_ALBUM_ROOT).apply();
+                } else {
+                    String normalized = normalizeAlbumRoot(input);
+                    if (normalized.isEmpty() || !isValidRelativePath(normalized)) {
+                        return errorObject("bad_album_root", "路径不合法：请输入手机内部存储里的相对路径，例如 Pictures/Gallery/owner").toString();
+                    }
+                    prefs.edit().putString(PREF_ALBUM_ROOT, normalized).apply();
+                }
+                JSONObject o = okObject();
+                putAlbumRootInfo(o);
+                return o.toString();
+            } catch (Exception e) {
+                Log.e(TAG, "setAlbumRoot failed", e);
+                return errorObject("set_album_root_failed", friendlyMessage(e)).toString();
+            }
         }
 
         @JavascriptInterface
